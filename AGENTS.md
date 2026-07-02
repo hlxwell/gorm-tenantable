@@ -28,7 +28,8 @@ Core files: `config.go`, `middleware.go`, `model.go`. A runnable demo lives in
 - The example hardcodes DB connection `root` / empty password over TCP at `localhost:3306`, database `gorm_by_example`. This environment is already configured so `root` can connect over TCP (`127.0.0.1`) with an empty password (via `mysql_native_password`), and the `gorm_by_example` database exists. If starting from a fresh DB, recreate with:
   - `sudo mariadb -e "CREATE DATABASE IF NOT EXISTS gorm_by_example CHARACTER SET utf8; ALTER USER 'root'@'localhost' IDENTIFIED VIA mysql_native_password USING ''; CREATE USER IF NOT EXISTS 'root'@'127.0.0.1' IDENTIFIED VIA mysql_native_password USING ''; GRANT ALL PRIVILEGES ON *.* TO 'root'@'127.0.0.1' WITH GRANT OPTION; FLUSH PRIVILEGES;"`
 - The example runs `AutoMigrate(&Tenant{})` on startup, creating the `tenants` table automatically.
-- The example uses `TenantByDomain`, so `/content` resolves the tenant from the request's subdomain (regex captures the first label of the `Host`). To get a `200`, seed a matching tenant and send the subdomain via the `Host` header:
-  - Seed: `mysql -h 127.0.0.1 -u root gorm_by_example -e "INSERT INTO tenants (created_at, updated_at, name, uuid, sub_domain) VALUES (NOW(), NOW(), 'Acme Inc', 'E638D8DC-4C92-4B43-A9FD-FB32EF6369F6', 'acme');"`
-  - Request: `curl -H "Host: acme.tenant.lvh.me" http://127.0.0.1:1323/content` → `200 Content!`
-  - Unknown/absent subdomain → `401` (tenant not found).
+- The example uses `TenantByDomain` with `DomainBase = ".tenant.lvh.me"`, so `/content` resolves the tenant from the label preceding that base domain in the `Host` header, and returns the current tenant's `posts` as JSON via the tenant-scoped DB. To get a `200`, seed a matching tenant (and optionally a post) and send the subdomain via `Host`:
+  - Seed tenant: `mysql -h 127.0.0.1 -u root gorm_by_example -e "INSERT INTO tenants (created_at, updated_at, name, uuid, sub_domain) VALUES (NOW(), NOW(), 'Acme Inc', 'E638D8DC-4C92-4B43-A9FD-FB32EF6369F6', 'acme');"`
+  - Request: `curl -H "Host: acme.tenant.lvh.me" http://127.0.0.1:1323/content` → `200` with JSON `{"tenant":"Acme Inc","posts":[...]}`.
+  - Unknown subdomain → `401`; host with no subdomain label → `400`.
+- Running unit tests: `CGO_ENABLED=1 go test ./...`. Tests use the SQLite driver (`gorm.io/driver/sqlite`), which needs CGO/gcc (both preinstalled); no external database is required for tests.
