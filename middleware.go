@@ -1,7 +1,6 @@
 package tenantable
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -50,10 +49,11 @@ func GormInjector(config *Config) echo.MiddlewareFunc {
 		}
 	}
 
-	// Register the scoping plugin once per connection.
+	// Register the scoping plugin once per connection using the standard
+	// GORM plugin mechanism.
 	if _, ok := config.DB.Config.Plugins[pluginName]; !ok {
-		if err := config.DB.Use(&scoper{column: config.tenantColumn()}); err != nil {
-			panic(fmt.Errorf("tenantable: register scoper plugin: %w", err))
+		if err := config.DB.Use(New(WithColumn(config.tenantColumn()))); err != nil {
+			panic(fmt.Errorf("tenantable: register plugin: %w", err))
 		}
 	}
 
@@ -64,7 +64,7 @@ func GormInjector(config *Config) echo.MiddlewareFunc {
 				return respondError(c, err)
 			}
 
-			ctx := context.WithValue(c.Request().Context(), tenantIDKey{}, tenant.ID)
+			ctx := WithTenant(c.Request().Context(), tenant.ID)
 			c.Set(GormDBKey, config.DB.WithContext(ctx))
 			c.Set(TenantContextKey, &tenant)
 			return next(c)
