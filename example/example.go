@@ -17,8 +17,15 @@ const (
 	DBAddress  = "localhost"
 	DBPort     = "3306"
 	DBName     = "gorm_by_example"
-	TenantKey  = "tenant_id"
 )
+
+// Post is a tenant-owned model: because it has a TenantID column it is
+// automatically scoped to the current tenant by the middleware.
+type Post struct {
+	gorm.Model
+	Title    string
+	TenantID uint
+}
 
 var Conn *gorm.DB
 
@@ -30,24 +37,23 @@ func main() {
 	e := echo.New()
 	e.Use(middleware.Logger())
 
-	// This line is just for setting a fake tenant key.
-	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
-			c.Set(TenantKey, "E638D8DC-4C92-4B43-A9FD-FB32EF6369F6")
-			return next(c)
-		}
-	})
-
 	e.Use(tenantable.GormInjector(&tenantable.Config{
-		TenantKeyMethod:  tenantable.TenantByDomain,
-		TenantDomainBase: ".tenant.lvh.me",
-		TenantKey:        TenantKey,
-		DB:               Conn,
-		AutoMigrate:      true,
+		Method:      tenantable.TenantByDomain,
+		DomainBase:  ".tenant.lvh.me",
+		DB:          Conn,
+		AutoMigrate: true,
 	}))
 
+	// Uses the tenant-scoped DB: only the current tenant's posts are returned.
 	e.GET("/content", func(c echo.Context) error {
-		return c.String(http.StatusOK, "Content!")
+		var posts []Post
+		if err := tenantable.DB(c).Find(&posts).Error; err != nil {
+			return c.String(http.StatusInternalServerError, err.Error())
+		}
+		return c.JSON(http.StatusOK, echo.Map{
+			"tenant": tenantable.CurrentTenant(c).Name,
+			"posts":  posts,
+		})
 	})
 
 	e.Logger.Fatal(e.Start(":1323"))
@@ -66,7 +72,7 @@ func setupConn() {
 		panic(err)
 	}
 
-	if err = Conn.AutoMigrate(&tenantable.Tenant{}); err != nil {
+	if err = Conn.AutoMigrate(&Post{}); err != nil {
 		panic(err)
 	}
 }
